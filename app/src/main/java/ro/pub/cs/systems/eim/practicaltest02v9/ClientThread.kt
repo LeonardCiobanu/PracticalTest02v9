@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.TextView
+import android.widget.Toast
 import ro.pub.cs.systems.eim.practicaltest02.Utilities
 import java.net.Socket
 import kotlin.concurrent.thread
@@ -42,6 +43,8 @@ class ClientThread(private val clientAddress: String,
 
                 mainHandler.post {
                     resultTextView.text = finalResponse
+                    // Also show a Toast so user sees the result immediately
+                    Toast.makeText(resultTextView.context, finalResponse, Toast.LENGTH_LONG).show()
                 }
 
             } catch (e: Exception) {
@@ -50,6 +53,7 @@ class ClientThread(private val clientAddress: String,
                 val msg = "Error: ${e::class.java.simpleName} - ${e.message}"
                 mainHandler.post {
                     resultTextView.text = msg
+                    Toast.makeText(resultTextView.context, msg, Toast.LENGTH_LONG).show()
                 }
             } finally {
                 try {

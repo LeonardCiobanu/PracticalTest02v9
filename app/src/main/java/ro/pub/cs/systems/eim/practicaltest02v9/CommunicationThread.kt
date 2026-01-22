@@ -115,18 +115,34 @@ class CommunicationThread(private val context: Context, private val socket: Sock
             val jsonObject = JSONObject(result)
             val allArray = if (jsonObject.has(Constants.ALL)) jsonObject.getJSONArray(Constants.ALL) else JSONArray()
 
+            Log.v(Constants.TAG, "All array length: ${allArray.length()}")
+
             val filtered = mutableListOf<String>()
             for (i in 0 until allArray.length()) {
                 val anagram = allArray.optString(i)
-                if (anagram != null) {
-                    if (minLetters <= 0 || anagram.length >= minLetters) {
-                        filtered.add(anagram)
-                    }
+                val include = (minLetters <= 0 || anagram.length >= minLetters)
+                Log.v(Constants.TAG, "Candidate #$i: '$anagram' (len=${anagram.length}) include=$include")
+                if (anagram != null && include) {
+                    filtered.add(anagram)
                 }
             }
 
-            // join by space as requested
-            val responseStr = if (filtered.isEmpty()) "(no anagrams found)" else filtered.joinToString(" ")
+            // If filtering removed everything but the service returned candidates, fallback to returning all (helps debugging / user visibility)
+            val responseStr = if (filtered.isEmpty()) {
+                if (allArray.length() > 0) {
+                    val allList = mutableListOf<String>()
+                    for (i in 0 until allArray.length()) {
+                        allList.add(allArray.optString(i))
+                    }
+                    val fallback = allList.joinToString(" ") + " (no items matched minLetters=$minLetters; returning all)"
+                    Log.w(Constants.TAG, "Filter removed all candidates; falling back to full list")
+                    fallback
+                } else {
+                    "(no anagrams found)"
+                }
+            } else {
+                filtered.joinToString(" ")
+            }
 
             Log.v(Constants.TAG, "Filtered anagrams: $responseStr")
 
