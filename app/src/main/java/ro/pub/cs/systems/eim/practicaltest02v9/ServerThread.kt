@@ -1,28 +1,17 @@
 package ro.pub.cs.systems.eim.practicaltest02v9
 
+import android.content.Context
 import android.util.Log
 import java.net.ServerSocket
 
-class ServerThread(private val port: Int) : Thread() {
+class ServerThread(private val context: Context, private val port: Int) : Thread() {
     private var isRunning = false
 
     private var serverSocket: ServerSocket? = null
 
-    private val data = HashMap<String, WeatherForecastInformation>()
-
-    @Synchronized
-    fun setData(city: String, weatherForecastInformation: WeatherForecastInformation) {
-        data[city] = weatherForecastInformation
-    }
-
-    @Synchronized
-    fun getData(): HashMap<String, WeatherForecastInformation> {
-        return data
-    }
-
     fun startServer() {
         isRunning = true
-        Log.e(Constants.TAG, "Starting server thread...")
+        Log.v(Constants.TAG, "Starting server thread...")
         start()
     }
 
@@ -41,11 +30,11 @@ class ServerThread(private val port: Int) : Thread() {
             serverSocket = ServerSocket(port)
             while (isRunning) {
                 val socket = serverSocket!!.accept()
-                Log.e(Constants.TAG, "Accepted client: " + socket.inetAddress)
+                Log.v(Constants.TAG, "Accepted client: " + socket.inetAddress)
 
-                val communicationThread = CommunicationThread(this, socket)
+                val communicationThread = CommunicationThread(context, socket)
                 communicationThread.start()
-                Log.e(Constants.TAG, "Communication thread started")
+                Log.v(Constants.TAG, "Communication thread started")
             }
         } catch (e: Exception) {
             e.printStackTrace()

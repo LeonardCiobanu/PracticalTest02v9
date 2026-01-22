@@ -1,13 +1,18 @@
 package ro.pub.cs.systems.eim.practicaltest02v9
 
+import android.content.Context
 import android.util.Log
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import org.json.JSONArray
 import org.json.JSONObject
+import ro.pub.cs.systems.eim.practicaltest02.Utilities
+import java.io.IOException
 import java.net.Socket
+import java.util.concurrent.TimeUnit
 
-class CommunicationThread(private val serverThread: ServerThread, private val socket: Socket?) : Thread() {
+class CommunicationThread(private val context: Context, private val socket: Socket?) : Thread() {
     override fun run() {
         if (socket == null) {
             return
@@ -18,77 +23,133 @@ class CommunicationThread(private val serverThread: ServerThread, private val so
             val bufferedReader = Utilities.getReader(socket)
             val printWriter = Utilities.getWriter(socket)
 
-            val city = bufferedReader.readLine()
-            val informationType = bufferedReader.readLine()
-
-            val data = serverThread.getData()
-            var weatherForecastInformation: WeatherForecastInformation
-
-            if (data.containsKey(city)) {
-                weatherForecastInformation = data[city]!!
-            } else {
-                val client = OkHttpClient()
-                var request: Request? = null
-
-                val getStr = Constants.WEB_SERVICE_ADDRESS + "?q=" + city + "&appid="+ Constants.WEB_SERVICE_API_KEY + "&units=" + Constants.UNITS
-                request = Request.Builder().url(getStr).build()
-
-                val response: Response = client.newCall(request).execute()
-                val result = if (response.isSuccessful && response.body != null) {
-                    response.body!!.string()
-                } else {
-                    "Error: ${response.code} - ${response.message}"
-                }
-
-                if (result.startsWith("Error:")) {
-                    printWriter.println(result)
-                    return
-                } else {
-                    val json = JSONObject(result)
-
-                    val main = json.getJSONObject("main")
-                    val wind = json.getJSONObject("wind")
-
-                    val temperature = main.getString("temp")
-                    val pressure = main.getString("pressure")
-                    val humidity = main.getString("humidity")
-                    val windSpeed = wind.getString("speed")
-
-                    weatherForecastInformation = WeatherForecastInformation(temperature, windSpeed, pressure, humidity)
-
-                    serverThread.setData(city, weatherForecastInformation)
-                }
+            // Expect a single line: <word>,<min_letters>
+            val requestLine = bufferedReader.readLine()
+            Log.v(Constants.TAG, "Received request line: '$requestLine'")
+            if (requestLine == null) {
+                printWriter.println("(no anagrams found)")
+                printWriter.flush()
+                return
             }
+
+            val parts = requestLine.split(',')
+            val word = parts.getOrNull(0)?.trim() ?: ""
+            val minLetters = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+
+            Log.v(Constants.TAG, "Parsed word='$word', minLetters=$minLetters")
+
+            if (word.isEmpty()) {
+                printWriter.println("(no anagrams found)")
+                printWriter.flush()
+                return
+            }
+
+            // build OkHttpClient with increased timeouts and retry on connection failure
+            val client = OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .build()
+
+            // helper to fetch URL and return body or throw
+            fun fetchUrlWithRetries(url: String): String {
+                var lastEx: Exception? = null
+                for (attempt in 1..3) {
+                    try {
+                        val request = Request.Builder()
+                            .url(url)
+                            .header("User-Agent", "Mozilla/5.0 (Android)")
+                            .build()
+                        val response: Response = client.newCall(request).execute()
+                        if (!response.isSuccessful) {
+                            throw IOException("HTTP ${response.code} - ${response.message}")
+                        }
+                        return response.body?.string() ?: ""
+                    } catch (e: Exception) {
+                        lastEx = e
+                        Log.w(Constants.TAG, "Attempt $attempt failed for $url: ${e::class.java.simpleName} - ${e.message}")
+                        if (attempt < 3) {
+                            // exponential backoff: 500ms, 1000ms
+                            try {
+                                Thread.sleep(500L * (1 shl (attempt - 1)))
+                            } catch (_: InterruptedException) {
+                            }
+                        }
+                    }
+                }
+                throw lastEx ?: IOException("Unknown network error")
+            }
+
+            val encodedWord = java.net.URLEncoder.encode(word, "UTF-8")
+            val httpsUrl = Constants.WEB_SERVICE_ADDRESS + encodedWord
+            val httpUrl = httpsUrl.replaceFirst("^https://", "http://")
 
             var result: String
-            when (informationType) {
-                Constants.ALL -> {
-                    result = weatherForecastInformation.toString()
-                }
-                Constants.TEMPERATURE -> {
-                    result = weatherForecastInformation.temperature
-                }
-                Constants.WIND_SPEED -> {
-                    result = weatherForecastInformation.windSpeed
-                }
-                Constants.PRESSURE -> {
-                    result = weatherForecastInformation.pressure
-                }
-                Constants.HUMIDITY -> {
-                    result = weatherForecastInformation.humidity
-                }
-                else -> {
-                    result = "Invalid information type"
+            try {
+                result = fetchUrlWithRetries(httpsUrl)
+            } catch (e: Exception) {
+                Log.w(Constants.TAG, "HTTPS request failed: ${e::class.java.simpleName} - ${e.message}, trying HTTP fallback if available")
+                try {
+                    result = fetchUrlWithRetries(httpUrl)
+                } catch (e2: Exception) {
+                    val errMsg = "Error: cannot reach web service: ${e2::class.java.simpleName} - ${e2.message}"
+                    Log.e(Constants.TAG, errMsg, e2)
+                    try {
+                        printWriter.println(errMsg)
+                        printWriter.flush()
+                    } catch (_: Exception) {
+                    }
+                    return
                 }
             }
 
-            printWriter.println(result)
+            Log.v(Constants.TAG, "Web service response: $result")
+
+            if (result.isEmpty()) {
+                printWriter.println("(no anagrams found)")
+                printWriter.flush()
+                return
+            }
+
+            // anagramica returns a JSON object like { "all": ["...", "..."] }
+            val jsonObject = JSONObject(result)
+            val allArray = if (jsonObject.has(Constants.ALL)) jsonObject.getJSONArray(Constants.ALL) else JSONArray()
+
+            val filtered = mutableListOf<String>()
+            for (i in 0 until allArray.length()) {
+                val anagram = allArray.optString(i)
+                if (anagram != null) {
+                    if (minLetters <= 0 || anagram.length >= minLetters) {
+                        filtered.add(anagram)
+                    }
+                }
+            }
+
+            // join by space as requested
+            val responseStr = if (filtered.isEmpty()) "(no anagrams found)" else filtered.joinToString(" ")
+
+            Log.v(Constants.TAG, "Filtered anagrams: $responseStr")
+
+            // send back on socket
+            printWriter.println(responseStr)
             printWriter.flush()
+
         } catch (e: Exception) {
-            e.printStackTrace()
-            Log.e(Constants.TAG, "Error on communication thread")
+            Log.e(Constants.TAG, "Error on communication thread", e)
+            // attempt to notify the client about the error
+            try {
+                socket?.let {
+                    val pw = Utilities.getWriter(it)
+                    pw.println("Error: ${e::class.java.simpleName} - ${e.message}")
+                    pw.flush()
+                }
+            } catch (_: Exception) {
+            }
         } finally {
-            socket.close()
+            try {
+                socket.close()
+            } catch (_: Exception) {
+            }
         }
     }
 }

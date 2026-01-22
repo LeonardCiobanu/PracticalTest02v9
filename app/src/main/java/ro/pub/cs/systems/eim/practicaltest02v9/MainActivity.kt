@@ -4,30 +4,17 @@ import android.os.Bundle
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : AppCompatActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContentView(R.layout.activity_main)
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
-            insets
-        }
-    }
     private lateinit var serverPortEditText: EditText
     private lateinit var startServerButton: Button
     private lateinit var wordEditText: EditText
     private lateinit var nrLettersEditText: EditText
     private lateinit var sendRequestButton: Button
+    private lateinit var rezultatTextView: TextView
 
     private var serverThread: ServerThread? = null
 
@@ -40,40 +27,60 @@ class MainActivity : AppCompatActivity() {
                 return
             }
 
-            serverThread = ServerThread(serverPort.toInt())
+            val port = serverPort.toIntOrNull()
+            if (port == null) {
+                Toast.makeText(applicationContext, "[MAIN ACTIVITY] Server port must be a number!", Toast.LENGTH_SHORT).show()
+                return
+            }
 
+            serverThread = ServerThread(applicationContext, port)
             serverThread?.startServer()
         }
     }
 
-    private val getWeatherForecastButtonClickListener = GetWeatherForecastButtonClickListener()
-    private inner class GetWeatherForecastButtonClickListener : View.OnClickListener {
+    private val getAnagramsButtonClickListener = GetAnagramsButtonClickListener()
+    private inner class GetAnagramsButtonClickListener : View.OnClickListener {
         override fun onClick(view: View) {
-            val clientAddress = clientAddressEditText.text.toString()
-            val clientPort = clientPortEditText.text.toString()
-            if (clientAddress.isEmpty() || clientPort.isEmpty()) {
-                Toast.makeText(applicationContext, "[MAIN ACTIVITY] Client connection parameters should be filled!", Toast.LENGTH_SHORT).show()
+            val serverPort = serverPortEditText.text.toString()
+            val word = wordEditText.text.toString()
+            val minLettersText = nrLettersEditText.text.toString()
+
+            if (serverPort.isEmpty()) {
+                Toast.makeText(applicationContext, "[MAIN ACTIVITY] Server port should be filled!", Toast.LENGTH_SHORT).show()
                 return
             }
 
-            if (serverThread == null) {
-                Toast.makeText(applicationContext, "[MAIN ACTIVITY] There is no server to connect to!", Toast.LENGTH_SHORT).show()
+            if (word.isEmpty()) {
+                Toast.makeText(applicationContext, "[MAIN ACTIVITY] Word should be filled!", Toast.LENGTH_SHORT).show()
                 return
             }
 
-            val city = cityEditText.text.toString()
-            val informationType = informationTypeSpinner.selectedItem.toString()
-            if (city.isEmpty()) {
-                Toast.makeText(applicationContext, "[MAIN ACTIVITY] City should be filled!", Toast.LENGTH_SHORT).show()
+            val port = serverPort.toIntOrNull()
+            if (port == null) {
+                Toast.makeText(applicationContext, "[MAIN ACTIVITY] Server port must be a number!", Toast.LENGTH_SHORT).show()
                 return
             }
 
-            weatherForecastTextView.text = ""
+            // Ensure the server is running. If not, start it.
+            var justStartedServer = false
+            if (serverThread == null || serverThread?.isAlive != true) {
+                serverThread = ServerThread(applicationContext, port)
+                serverThread?.startServer()
+                justStartedServer = true
+            }
 
-            val clientThread = ClientThread(clientAddress, clientPort.toInt(), city, informationType, weatherForecastTextView)
-            clientThread.execute()
+            val startClient = {
+                val clientThread = ClientThread("127.0.0.1", port, word, minLettersText, rezultatTextView)
+                clientThread.execute()
+            }
+
+            if (justStartedServer) {
+                // give the server a short moment to bind before attempting to connect
+                sendRequestButton.postDelayed({ startClient() }, 200)
+            } else {
+                startClient()
+            }
         }
-
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,8 +94,10 @@ class MainActivity : AppCompatActivity() {
 
         wordEditText = findViewById(R.id.word)
         nrLettersEditText = findViewById(R.id.nrLitere)
-        sendRequestButton = findViewById(R.id.startServerButton)
-        sendRequestButton.setOnClickListener(connectButtonClickListener)
+        sendRequestButton = findViewById(R.id.send)
+        sendRequestButton.setOnClickListener(getAnagramsButtonClickListener)
+
+        rezultatTextView = findViewById(R.id.rezultat)
     }
 
     override fun onDestroy() {
