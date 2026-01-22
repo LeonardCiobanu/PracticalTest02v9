@@ -1,7 +1,9 @@
 package ro.pub.cs.systems.eim.practicaltest02v9
 
 import android.content.Context
+import android.content.Intent
 import android.util.Log
+import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -97,6 +99,11 @@ class CommunicationThread(private val context: Context, private val socket: Sock
                     try {
                         printWriter.println(errMsg)
                         printWriter.flush()
+                        // broadcast error to activity as well
+                        val intent = Intent(Constants.BROADCAST_ACTION).apply {
+                            putExtra(Constants.BROADCAST_EXTRA_KEY, errMsg)
+                        }
+                        LocalBroadcastManager.getInstance(context).sendBroadcast(intent)
                     } catch (_: Exception) {
                     }
                     return
@@ -108,6 +115,8 @@ class CommunicationThread(private val context: Context, private val socket: Sock
             if (result.isEmpty()) {
                 printWriter.println("(no anagrams found)")
                 printWriter.flush()
+                val intentEmpty = Intent(Constants.BROADCAST_ACTION).apply { putExtra(Constants.BROADCAST_EXTRA_KEY, "(no anagrams found)") }
+                LocalBroadcastManager.getInstance(context).sendBroadcast(intentEmpty)
                 return
             }
 
@@ -150,6 +159,15 @@ class CommunicationThread(private val context: Context, private val socket: Sock
             printWriter.println(responseStr)
             printWriter.flush()
 
+            // broadcast locally so Activity can update UI even if client fails
+            try {
+                val intent = Intent(Constants.BROADCAST_ACTION).apply {
+                    putExtra(Constants.BROADCAST_EXTRA_KEY, responseStr)
+                }
+                LocalBroadcastManager.getInstance(context).sendBroadcast(intent)
+            } catch (_: Exception) {
+            }
+
         } catch (e: Exception) {
             Log.e(Constants.TAG, "Error on communication thread", e)
             // attempt to notify the client about the error
@@ -159,6 +177,13 @@ class CommunicationThread(private val context: Context, private val socket: Sock
                     pw.println("Error: ${e::class.java.simpleName} - ${e.message}")
                     pw.flush()
                 }
+            } catch (_: Exception) {
+            }
+            try {
+                val intent = Intent(Constants.BROADCAST_ACTION).apply {
+                    putExtra(Constants.BROADCAST_EXTRA_KEY, "Error: ${e::class.java.simpleName} - ${e.message}")
+                }
+                LocalBroadcastManager.getInstance(context).sendBroadcast(intent)
             } catch (_: Exception) {
             }
         } finally {

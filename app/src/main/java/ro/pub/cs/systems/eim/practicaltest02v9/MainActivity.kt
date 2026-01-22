@@ -1,5 +1,9 @@
 package ro.pub.cs.systems.eim.practicaltest02v9
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
@@ -7,6 +11,7 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.localbroadcastmanager.content.LocalBroadcastManager
 
 class MainActivity : AppCompatActivity() {
     private lateinit var serverPortEditText: EditText
@@ -17,6 +22,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rezultatTextView: TextView
 
     private var serverThread: ServerThread? = null
+
+    private val resultBroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            intent?.let {
+                val result = it.getStringExtra(Constants.BROADCAST_EXTRA_KEY) ?: "(no anagrams found)"
+                rezultatTextView.text = result
+                Toast.makeText(this@MainActivity, result, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     private val connectButtonClickListener = ConnectButtonClickListener()
     private inner class ConnectButtonClickListener : View.OnClickListener {
@@ -35,6 +50,9 @@ class MainActivity : AppCompatActivity() {
 
             serverThread = ServerThread(applicationContext, port)
             serverThread?.startServer()
+            // disable the button to indicate server started
+            startServerButton.isEnabled = false
+            Toast.makeText(applicationContext, "Server started on port $port", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -67,6 +85,8 @@ class MainActivity : AppCompatActivity() {
                 serverThread = ServerThread(applicationContext, port)
                 serverThread?.startServer()
                 justStartedServer = true
+                // disable the start button
+                startServerButton.isEnabled = false
             }
 
             val startClient = {
@@ -76,7 +96,7 @@ class MainActivity : AppCompatActivity() {
 
             if (justStartedServer) {
                 // give the server a short moment to bind before attempting to connect
-                sendRequestButton.postDelayed({ startClient() }, 200)
+                sendRequestButton.postDelayed({ startClient() }, 500)
             } else {
                 startClient()
             }
@@ -98,6 +118,17 @@ class MainActivity : AppCompatActivity() {
         sendRequestButton.setOnClickListener(getAnagramsButtonClickListener)
 
         rezultatTextView = findViewById(R.id.rezultat)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val filter = IntentFilter(Constants.BROADCAST_ACTION)
+        LocalBroadcastManager.getInstance(this).registerReceiver(resultBroadcastReceiver, filter)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        LocalBroadcastManager.getInstance(this).unregisterReceiver(resultBroadcastReceiver)
     }
 
     override fun onDestroy() {
